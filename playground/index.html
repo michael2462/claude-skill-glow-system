@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Glow system — playground</title>
+    <link rel="stylesheet" href="../assets/glow.css" />
+    <style>
+      /* ── Page chrome only. Nothing here is part of the glow system. ────── */
+      :root {
+        --page: #f7f8fb;
+        --surface: #ffffff;
+        --ink: #262626;
+        --ink-soft: #6b6b70;
+        --hair: #e7e9ee;
+        color-scheme: light;
+      }
+      body[data-surface="dark"] {
+        --page: #0b0d12;
+        --surface: #14171f;
+        --ink: #eef1f6;
+        --ink-soft: #9aa1ae;
+        --hair: #232733;
+        color-scheme: dark;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 40px 28px 96px;
+        background: var(--page);
+        color: var(--ink);
+        font: 400 15px/1.55 -apple-system, "Segoe UI", Roboto, sans-serif;
+        transition: background 300ms ease, color 300ms ease;
+      }
+      header { max-width: 1080px; margin: 0 auto 8px; }
+      h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; letter-spacing: -0.01em; }
+      p.lede { margin: 0 0 24px; color: var(--ink-soft); max-width: 62ch; }
+      .toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 34px; }
+      .toolbar button {
+        font: inherit; font-size: 13px; padding: 7px 14px; border-radius: 9px;
+        border: 1px solid var(--hair); background: var(--surface); color: var(--ink);
+        cursor: pointer;
+      }
+      main { max-width: 1080px; margin: 0 auto; display: grid; gap: 40px; }
+      section { border-top: 1px solid var(--hair); padding-top: 22px; }
+      h2 { font-size: 13px; font-weight: 600; margin: 0 0 3px; letter-spacing: 0.02em; text-transform: uppercase; }
+      .note { font-size: 13px; color: var(--ink-soft); margin: 0 0 22px; }
+      .row { display: flex; flex-wrap: wrap; gap: 34px; align-items: flex-start; }
+      .cell { display: grid; gap: 9px; justify-items: start; }
+      .cap { font-size: 12px; color: var(--ink-soft); }
+
+      /* ── Sample surfaces: ordinary components with no glow assumptions ─── */
+      .s { background: var(--surface); border: 1px solid var(--hair); color: var(--ink); }
+      .btn { font: inherit; font-size: 14px; padding: 11px 22px; border-radius: 12px; cursor: pointer; }
+      .btn-pill { border-radius: 999px; }
+      .card { width: 268px; border-radius: 16px; padding: 18px; }
+      .card h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+      .card p { margin: 0; font-size: 13px; color: var(--ink-soft); }
+      .field { font: inherit; font-size: 14px; padding: 12px 15px; border-radius: 11px; width: 280px; outline: none; }
+      .search { border-radius: 999px; width: 320px; padding-left: 18px; }
+      .icon { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; }
+      .squircle { width: 132px; height: 132px; border-radius: 46% 54% 51% 49% / 50% 46% 54% 50%; }
+      .custom { width: 250px; height: 96px; border-radius: 4px 26px 4px 26px; }
+      .navitem { padding: 9px 15px; border-radius: 10px; font-size: 14px; cursor: pointer; border-color: transparent; }
+      .hero { width: 100%; max-width: 620px; border-radius: 22px; padding: 26px 28px; }
+      .hero h3 { margin: 0 0 6px; font-size: 17px; font-weight: 600; }
+      .hero p { margin: 0; font-size: 13.5px; color: var(--ink-soft); }
+      .media { width: 240px; height: 150px; border-radius: 18px; overflow: hidden; display: block; }
+      .media > div {
+        width: 100%; height: 100%;
+        background: linear-gradient(135deg, #dbe6ff 0%, #f4f7ff 48%, #e6ecff 100%);
+      }
+      body[data-surface="dark"] .media > div {
+        background: linear-gradient(135deg, #1d2740 0%, #171b28 48%, #1a2137 100%);
+      }
+      .scale-row { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; }
+      .tiny { padding: 5px 11px; font-size: 12px; border-radius: 8px; }
+      .huge { padding: 26px 54px; font-size: 18px; border-radius: 20px; }
+      .clipbox { overflow: hidden; }
+    </style>
+  </head>
+
+  <body data-surface="light">
+    <header>
+      <h1>Glow system</h1>
+      <p class="lede">
+        The same two layers on every shape. Check: the rim follows each radius exactly,
+        the halo stays soft, nothing clips, and a 12px chip reads as the same light as a
+        620px hero.
+      </p>
+      <div class="toolbar">
+        <button id="surface">Toggle dark surface</button>
+        <button id="force">Force hover state on all</button>
+        <button id="motion">Simulate reduced motion</button>
+      </div>
+    </header>
+
+    <main>
+      <!-- 1. PRESET LADDER -->
+      <section>
+        <h2>1 · Preset ladder</h2>
+        <p class="note">
+          subtle → standard → prominent → hero. Idle on the left, hover any of them to see
+          the step up. standard idle ≈ the reference component at rest; prominent idle ≈ it on hover.
+        </p>
+        <div class="row">
+          <div class="cell">
+            <button class="s btn glow glow--subtle">Subtle</button>
+            <span class="cap">secondary UI</span>
+          </div>
+          <div class="cell">
+            <button class="s btn glow glow--standard">Standard</button>
+            <span class="cap">default</span>
+          </div>
+          <div class="cell">
+            <button class="s btn glow glow--prominent">Prominent</button>
+            <span class="cap">primary CTA</span>
+          </div>
+          <div class="cell">
+            <button class="s btn glow glow--hero glow--sweep">Hero + sweep</button>
+            <span class="cap">one per view</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. SHAPES -->
+      <section>
+        <h2>2 · Shape adaptation</h2>
+        <p class="note">
+          No radius, size or padding is imposed. <code>border-radius: inherit</code> on both
+          layers, <code>mask-composite</code> for the rim — pill, circle, squircle and mixed
+          corners all stay welded to the real outline.
+        </p>
+        <div class="row">
+          <div class="cell">
+            <button class="s btn btn-pill glow glow--standard">Pill button</button>
+            <span class="cap">999px</span>
+          </div>
+          <div class="cell">
+            <div class="s card glow glow--standard">
+              <h3>Project preview</h3>
+              <p>Rectangular card, 16px radius, arbitrary content.</p>
+            </div>
+            <span class="cap">rectangular card</span>
+          </div>
+          <div class="cell">
+            <div class="s icon glow glow--subtle" tabindex="0" role="button" aria-label="Circular icon">◆</div>
+            <span class="cap">circle, 50%</span>
+          </div>
+          <div class="cell">
+            <div class="s squircle glow glow--standard"></div>
+            <span class="cap">irregular per-corner radii</span>
+          </div>
+          <div class="cell">
+            <div class="s custom glow glow--standard"></div>
+            <span class="cap">4px / 26px alternating</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. INPUTS -->
+      <section>
+        <h2>3 · Inputs &amp; navigation</h2>
+        <p class="note">
+          Inputs glow on focus, not at rest — light should follow attention. Nav items sit at
+          subtle and use <code>data-glow-active</code> for the selected item.
+        </p>
+        <div class="row">
+          <div class="cell">
+            <input class="s field glow glow--subtle" placeholder="Text field" />
+            <span class="cap">input · focus me</span>
+          </div>
+          <div class="cell">
+            <input class="s field search glow glow--standard" placeholder="Search projects…" />
+            <span class="cap">search bar</span>
+          </div>
+          <div class="cell">
+            <div class="row" style="gap: 10px">
+              <span class="s navitem glow glow--subtle" data-glow-active="true" tabindex="0">Work</span>
+              <span class="s navitem glow glow--subtle" tabindex="0">About</span>
+              <span class="s navitem glow glow--subtle" tabindex="0">Contact</span>
+            </div>
+            <span class="cap">nav — first item selected</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. WRAPPER MODE -->
+      <section>
+        <h2>4 · Wrapper mode (clipping children)</h2>
+        <p class="note">
+          An element with <code>overflow: hidden</code> clips its own halo. Put the glow on a
+          wrapper and give it <code>--glow-radius</code> matching the child. Left is correct,
+          right shows the clipped failure it prevents.
+        </p>
+        <div class="row">
+          <div class="cell">
+            <span class="glow glow--standard glow--wrap" style="--glow-radius: 18px">
+              <span class="media"><div></div></span>
+            </span>
+            <span class="cap">wrapper mode — halo intact</span>
+          </div>
+          <div class="cell">
+            <span class="media clipbox glow glow--standard"><div></div></span>
+            <span class="cap">overflow:hidden — halo clipped ✗</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. HERO BEHAVIOURS -->
+      <section>
+        <h2>5 · Hero behaviours</h2>
+        <p class="note">
+          Pointer-reactive: the brightest point of the rim follows the cursor (listener only
+          exists while you are inside). Ambient: a slow breathing halo at rest. Use one of
+          these per page, never both on neighbouring elements.
+        </p>
+        <div class="row" style="gap: 26px; flex-direction: column">
+          <div class="cell" style="width: 100%">
+            <div class="s hero glow glow--hero glow--sweep glow--pointer" id="heroPointer" tabindex="0">
+              <h3>AI exploration</h3>
+              <p>Sweep + pointer tracking. Move across it — the arc keeps orbiting underneath.</p>
+            </div>
+            <span class="cap">hero · sweep · pointer</span>
+          </div>
+          <div class="cell" style="width: 100%">
+            <div class="s hero glow glow--prominent glow--ambient" tabindex="0">
+              <h3>Ambient breathing</h3>
+              <p>No sweep. The halo expands and settles on a 7s cycle — presence, not motion.</p>
+            </div>
+            <span class="cap">prominent · ambient</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. SIZE CONSISTENCY -->
+      <section>
+        <h2>6 · Size stability</h2>
+        <p class="note">
+          Same preset across a 12px chip and a 620px panel. Rim thickness is absolute, halo
+          scales with blur — so small elements never drown and large ones never look thin.
+          The last item resizes live; the glow must not lag or detach.
+        </p>
+        <div class="scale-row">
+          <button class="s btn tiny glow glow--standard">Tiny</button>
+          <button class="s btn glow glow--standard">Regular</button>
+          <button class="s btn huge glow glow--standard">Large</button>
+          <div class="cell">
+            <textarea class="s field glow glow--standard" rows="2" style="resize: both">Drag my corner to resize</textarea>
+            <span class="cap">live resize</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. THEMING -->
+      <section>
+        <h2>7 · Accent variants</h2>
+        <p class="note">
+          The system is one light language, re-tinted — never a different effect per project.
+          Override <code>--glow-color</code> / <code>--glow-accent</code> only.
+        </p>
+        <div class="row">
+          <button class="s btn glow glow--prominent">Default</button>
+          <button class="s btn glow glow--prominent" style="--glow-color: 248 204 137; --glow-accent: 255 232 196">Amber</button>
+          <button class="s btn glow glow--prominent" style="--glow-color: 176 154 236; --glow-accent: 223 213 255">Violet</button>
+          <button class="s btn glow glow--prominent" style="--glow-color: 56 163 209; --glow-accent: 178 226 245">Teal</button>
+        </div>
+      </section>
+
+      <!-- 8. RESTRAINT -->
+      <section>
+        <h2>8 · Restraint check</h2>
+        <p class="note">
+          Left: one prominent item among subtle siblings — hierarchy reads instantly.
+          Right: everything prominent — noise. If a screen looks like the right-hand group,
+          step the glows down before shipping.
+        </p>
+        <div class="row" style="gap: 54px">
+          <div class="cell">
+            <div class="row" style="gap: 12px">
+              <button class="s btn glow glow--subtle">Draft</button>
+              <button class="s btn glow glow--subtle">Preview</button>
+              <button class="s btn glow glow--prominent">Publish</button>
+            </div>
+            <span class="cap">correct ✓</span>
+          </div>
+          <div class="cell">
+            <div class="row" style="gap: 12px">
+              <button class="s btn glow glow--prominent">Draft</button>
+              <button class="s btn glow glow--prominent">Preview</button>
+              <button class="s btn glow glow--prominent">Publish</button>
+            </div>
+            <span class="cap">overload ✗</span>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script type="module">
+      // ── Pointer tracking — the vanilla twin of useGlowPointer ────────────
+      const canHover = matchMedia('(hover: hover)').matches;
+      const stillMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      for (const el of document.querySelectorAll('.glow--pointer')) {
+        let frame = 0;
+        let next = { x: 50, y: 0 };
+        const flush = () => {
+          frame = 0;
+          el.style.setProperty('--glow-x', next.x + '%');
+          el.style.setProperty('--glow-y', next.y + '%');
+        };
+        const move = (e) => {
+          const r = el.getBoundingClientRect();
+          next = {
+            x: ((e.clientX - r.left) / r.width) * 100,
+            y: ((e.clientY - r.top) / r.height) * 100,
+          };
+          if (!frame) frame = requestAnimationFrame(flush);
+        };
+        el.addEventListener('pointerenter', (e) => {
+          if (!canHover || stillMotion || e.pointerType === 'touch') return;
+          el.addEventListener('pointermove', move);
+          el.style.setProperty('--glow-pointer-alpha', '1');
+        });
+        el.addEventListener('pointerleave', () => {
+          el.removeEventListener('pointermove', move);
+          el.style.setProperty('--glow-pointer-alpha', '0');
+          if (frame) cancelAnimationFrame(frame), (frame = 0);
+        });
+      }
+
+      // ── Off-screen pause ─────────────────────────────────────────────────
+      const io = new IntersectionObserver(
+        (entries) => {
+          for (const e of entries) e.target.dataset.glowVisible = e.isIntersecting ? 'true' : 'false';
+        },
+        { rootMargin: '96px' },
+      );
+      document.querySelectorAll('.glow--sweep, .glow--ambient').forEach((el) => io.observe(el));
+
+      // ── Harness controls ─────────────────────────────────────────────────
+      const body = document.body;
+      document.getElementById('surface').addEventListener('click', () => {
+        const dark = body.dataset.surface === 'dark';
+        body.dataset.surface = dark ? 'light' : 'dark';
+        document.querySelectorAll('.glow').forEach((el) => el.classList.toggle('glow--on-dark', !dark));
+      });
+
+      let forced = false;
+      document.getElementById('force').addEventListener('click', (e) => {
+        forced = !forced;
+        document.querySelectorAll('.glow').forEach((el) => {
+          if (forced) el.dataset.glowActive = 'true';
+          else delete el.dataset.glowActive;
+        });
+        e.target.textContent = forced ? 'Release hover state' : 'Force hover state on all';
+      });
+
+      let still = false;
+      const stillCss = document.createElement('style');
+      document.head.appendChild(stillCss);
+      document.getElementById('motion').addEventListener('click', (e) => {
+        still = !still;
+        stillCss.textContent = still
+          ? `.glow::before,.glow::after{transition:opacity 200ms linear,filter 200ms linear!important;animation:none!important}
+             .glow:hover::before,.glow[data-glow-active="true"]::before{transform:none}
+             .glow--sweep{--glow-angle:292deg}.glow--pointer{--glow-pointer-alpha:0}`
+          : '';
+        e.target.textContent = still ? 'Restore motion' : 'Simulate reduced motion';
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,454 @@
+/* ============================================================================
+   GLOW SYSTEM — signature interaction light
+   ----------------------------------------------------------------------------
+   A soft, premium blue halo + thin luminous rim that can be attached to ANY
+   element without dictating its size, radius, padding, type or background.
+
+   Architecture — two pseudo-element layers, nothing else:
+     ::before  DIFFUSE HALO   inset:0, transparent, blurred box-shadows only.
+                              Follows border-radius exactly (box-shadow always
+                              does). Animates opacity + transform → compositor.
+     ::after   LUMINOUS RIM   inset:0, padding = rim width, mask-composite
+                              exclude → a crisp ring welded to the real shape.
+                              Carries base rim + inner edge highlight +
+                              optional conic sweep + optional pointer highlight.
+                              Animates opacity + filter → compositor.
+
+   No box-shadow is ever transitioned. All state changes ride opacity /
+   transform / filter, so hover stays smooth even on large surfaces.
+
+   Requirements of the host element:
+     - must be a positioning context (this file sets position:relative; an
+       inline style or more specific rule of yours wins if it must be absolute)
+     - must NOT have overflow:hidden (that clips the halo) → use wrapper mode
+   ========================================================================= */
+
+@property --glow-angle {
+  syntax: "<angle>";
+  initial-value: 292deg;
+  inherits: false;
+}
+
+/* ---------------------------------------------------------------------------
+   1. TOKENS — every knob lives here. Override per element, per preset,
+      per theme. Colours are space-separated channels so alpha stays derivable.
+   ------------------------------------------------------------------------ */
+
+.glow {
+  /* palette */
+  --glow-color: 133 168 244;   /* #85A8F4  primary blue-lavender            */
+  --glow-accent: 196 220 255;  /* #C4DCFF  cool highlight in the sweep      */
+  --glow-edge: 255 255 255;    /* inner edge highlight (light surfaces)     */
+
+  /* geometry */
+  --glow-rim: 1px;             /* thickness of the illuminated border       */
+  --glow-blur: 18px;           /* near halo blur                            */
+  --glow-spread: 2px;          /* near halo spread                          */
+  --glow-reach: 2.4;           /* far halo = blur x reach                   */
+  --glow-inset: calc(var(--glow-blur) * 0.25); /* halo tuck — see below     */
+
+  /* intensity */
+  --glow-rim-alpha: 0.32;
+  --glow-edge-alpha: 0.5;
+  --glow-halo-alpha: 0.24;
+  --glow-idle: 0.62;           /* layer opacity at rest                     */
+  --glow-hover: 1;
+  --glow-focus: 1;
+  --glow-press: 0.8;
+  --glow-rim-lift: 1.35;       /* rim brightness multiplier on hover        */
+
+  /* shape response */
+  --glow-hover-scale: 1.035;   /* how far the halo expands on hover         */
+  --glow-press-scale: 0.994;   /* tightens when pressed                     */
+
+  /* motion */
+  --glow-speed: 420ms;
+  --glow-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --glow-sweep-duration: 15.5s;
+  --glow-ambient-duration: 7s;
+
+  /* pointer reactivity (inert until .glow--pointer + JS write x/y) */
+  --glow-x: 50%;
+  --glow-y: 0%;
+  --glow-pointer-size: 140px;
+  --glow-pointer-alpha: 0;
+
+  /* composed layers — switched on by modifiers, never edited directly */
+  --glow-sweep-image: none;
+  --glow-pointer-image: none;
+
+  position: relative;
+  transition: box-shadow var(--glow-speed) var(--glow-ease);
+}
+
+/* ---------------------------------------------------------------------------
+   2. LAYERS
+   ------------------------------------------------------------------------ */
+
+.glow::before,
+.glow::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+/* ---- ::before — diffuse halo --------------------------------------------
+   Tucked slightly UNDER the surface (--glow-inset) rather than sitting flush.
+   A box-shadow is clipped to the outside of its own box, so a flush layer that
+   scales on hover drags that clip edge outward and leaves a pale moat hugging
+   the element — a visible second contour. Tucking the layer in by a quarter of
+   the blur hides the clip edge beneath the surface at rest, and the hover scale
+   only just brings it back to the element's edge. Verified across a 40px pill,
+   a 250px card and a 620px hero. ------------------------------------------- */
+.glow::before {
+  inset: var(--glow-inset);
+  background: transparent;
+  opacity: var(--glow-idle);
+  transform: scale(1);
+  transform-origin: center;
+  will-change: opacity, transform;
+  box-shadow:
+    0 0 var(--glow-blur) var(--glow-spread)
+      rgb(var(--glow-color) / var(--glow-halo-alpha)),
+    0 0 calc(var(--glow-blur) * var(--glow-reach))
+      calc(var(--glow-spread) * 3)
+      rgb(var(--glow-color) / calc(var(--glow-halo-alpha) * 0.42));
+  transition:
+    opacity var(--glow-speed) var(--glow-ease),
+    transform var(--glow-speed) var(--glow-ease);
+}
+
+/* ---- ::after — luminous rim --------------------------------------------- */
+/* Stacking order, topmost first: pointer highlight, conic sweep,
+   inner edge highlight, base rim tint. */
+.glow::after {
+  padding: var(--glow-rim);
+  opacity: var(--glow-idle);
+  filter: brightness(1);
+  will-change: opacity, filter;
+  background:
+    var(--glow-pointer-image),
+    var(--glow-sweep-image),
+    linear-gradient(
+      to bottom,
+      rgb(var(--glow-edge) / var(--glow-edge-alpha)) 0%,
+      rgb(var(--glow-edge) / 0) 42%
+    ),
+    linear-gradient(rgb(var(--glow-color) / var(--glow-rim-alpha)) 0 0);
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  transition:
+    opacity var(--glow-speed) var(--glow-ease),
+    filter var(--glow-speed) var(--glow-ease);
+}
+
+/* ---------------------------------------------------------------------------
+   3. STATES
+      :hover is gated behind (hover: hover) so it never sticks on touch.
+      [data-glow-active="true"] is the manual equivalent — use it for
+      selected items, touch devices and JS-driven states.
+   ------------------------------------------------------------------------ */
+
+@media (hover: hover) {
+  .glow:hover::before {
+    opacity: var(--glow-hover);
+    transform: scale(var(--glow-hover-scale));
+  }
+  .glow:hover::after {
+    opacity: var(--glow-hover);
+    filter: brightness(var(--glow-rim-lift));
+  }
+}
+
+.glow[data-glow-active="true"]::before {
+  opacity: var(--glow-hover);
+  transform: scale(var(--glow-hover-scale));
+}
+.glow[data-glow-active="true"]::after {
+  opacity: var(--glow-hover);
+  filter: brightness(var(--glow-rim-lift));
+}
+
+/* Keyboard focus — glow reinforces, it never replaces the indicator.
+   :has() covers wrapper mode, where the real control is a child. */
+.glow:focus-visible,
+.glow:has(:focus-visible) {
+  outline: var(--glow-focus-outline, 2px solid rgb(var(--glow-color) / 0.9));
+  outline-offset: var(--glow-focus-offset, 2px);
+}
+.glow:focus-visible::before,
+.glow:has(:focus-visible)::before {
+  opacity: var(--glow-focus);
+  transform: scale(var(--glow-hover-scale));
+}
+.glow:focus-visible::after,
+.glow:has(:focus-visible)::after {
+  opacity: var(--glow-focus);
+  filter: brightness(var(--glow-rim-lift));
+}
+
+/* Pressed — light concentrates rather than spreads. */
+.glow:active::before {
+  opacity: var(--glow-press);
+  transform: scale(var(--glow-press-scale));
+  transition-duration: 120ms;
+}
+.glow:active::after {
+  filter: brightness(calc(var(--glow-rim-lift) * 1.1));
+  transition-duration: 120ms;
+}
+
+/* Disabled surfaces do not glow. */
+.glow:disabled::before,
+.glow:disabled::after,
+.glow[aria-disabled="true"]::before,
+.glow[aria-disabled="true"]::after {
+  opacity: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   4. INTENSITY PRESETS
+   ------------------------------------------------------------------------ */
+
+/* subtle — secondary UI: chips, list rows, icon buttons, inputs at rest */
+.glow--subtle {
+  --glow-rim: 0.8px;
+  --glow-blur: 11px;
+  --glow-spread: 0px;
+  --glow-reach: 2;
+  --glow-rim-alpha: 0.2;
+  --glow-edge-alpha: 0.36;
+  --glow-halo-alpha: 0.15;
+  --glow-idle: 0.5;
+  --glow-hover: 0.9;
+  --glow-hover-scale: 1.02;
+  --glow-rim-lift: 1.25;
+}
+
+/* standard — the reference component at rest. Default for cards & buttons. */
+.glow--standard {
+  --glow-rim: 1px;
+  --glow-blur: 18px;
+  --glow-spread: 2px;
+  --glow-reach: 2.4;
+  --glow-rim-alpha: 0.32;
+  --glow-edge-alpha: 0.5;
+  --glow-halo-alpha: 0.24;
+  --glow-idle: 0.62;
+  --glow-hover: 1;
+  --glow-hover-scale: 1.035;
+}
+
+/* prominent — the reference component while hovered. Primary CTA, selected. */
+.glow--prominent {
+  --glow-rim: 1.25px;
+  --glow-blur: 25px;
+  --glow-spread: 4px;
+  --glow-reach: 2.6;
+  --glow-rim-alpha: 0.42;
+  --glow-edge-alpha: 0.58;
+  --glow-halo-alpha: 0.32;
+  --glow-idle: 0.8;
+  --glow-hover: 1;
+  --glow-hover-scale: 1.045;
+  --glow-rim-lift: 1.4;
+}
+
+/* hero — ONE element per view. Pair with --sweep and/or --pointer. */
+.glow--hero {
+  --glow-rim: 1.5px;
+  --glow-blur: 32px;
+  --glow-spread: 6px;
+  --glow-reach: 2.8;
+  --glow-rim-alpha: 0.46;
+  --glow-edge-alpha: 0.62;
+  --glow-halo-alpha: 0.36;
+  --glow-idle: 0.85;
+  --glow-hover: 1;
+  --glow-hover-scale: 1.05;
+  --glow-rim-lift: 1.45;
+}
+
+/* ---------------------------------------------------------------------------
+   5. BEHAVIOUR MODIFIERS
+   ------------------------------------------------------------------------ */
+
+/* --- Orbital sweep: a tight arc of light travelling around the perimeter.
+       77deg of usable arc, not a diffuse cloud — keeps it precise. --------- */
+.glow--sweep {
+  --glow-sweep-image: conic-gradient(
+    from var(--glow-angle),
+    transparent 0deg,
+    transparent 258deg,
+    rgb(var(--glow-color) / 0.01) 266deg,
+    rgb(var(--glow-color) / 0.14) 276deg,
+    rgb(var(--glow-color) / 0.42) 285deg,
+    rgb(var(--glow-accent) / 0.97) 292deg,
+    rgb(var(--glow-color) / 1) 298deg,
+    rgb(var(--glow-accent) / 0.97) 304deg,
+    rgb(var(--glow-color) / 0.42) 311deg,
+    rgb(var(--glow-color) / 0.14) 320deg,
+    rgb(var(--glow-color) / 0.01) 329deg,
+    transparent 360deg
+  );
+}
+.glow--sweep::after {
+  animation: glow-orbit var(--glow-sweep-duration) linear infinite;
+}
+@keyframes glow-orbit {
+  to {
+    --glow-angle: 652deg;
+  }
+}
+
+/* --- Pointer-reactive: brightest point of the rim follows the cursor.
+       JS writes --glow-x / --glow-y / --glow-pointer-alpha. ---------------- */
+.glow--pointer {
+  --glow-pointer-image: radial-gradient(
+    var(--glow-pointer-size) circle at var(--glow-x) var(--glow-y),
+    rgb(var(--glow-accent) / calc(0.95 * var(--glow-pointer-alpha))) 0%,
+    rgb(var(--glow-color) / calc(0.55 * var(--glow-pointer-alpha))) 38%,
+    transparent 72%
+  );
+}
+.glow--pointer::after {
+  transition:
+    opacity var(--glow-speed) var(--glow-ease),
+    filter var(--glow-speed) var(--glow-ease),
+    background-position 90ms linear;
+}
+
+/* --- Ambient: slow breathing halo for a resting hero element.
+       Breathing owns transform; state still owns opacity → no conflict. --- */
+.glow--ambient::before {
+  animation: glow-breathe var(--glow-ambient-duration) ease-in-out infinite;
+}
+@keyframes glow-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(calc(1 + (var(--glow-hover-scale) - 1) * 0.55));
+  }
+}
+
+/* --- Static: no animation at all, whatever the preset. ------------------- */
+.glow--static::before,
+.glow--static::after {
+  animation: none !important;
+}
+
+/* --- Directional: bias the halo downward like real elevation. ----------- */
+.glow--lift::before {
+  box-shadow:
+    0 calc(var(--glow-blur) * 0.22) var(--glow-blur) var(--glow-spread)
+      rgb(var(--glow-color) / var(--glow-halo-alpha)),
+    0 calc(var(--glow-blur) * 0.5) calc(var(--glow-blur) * var(--glow-reach))
+      calc(var(--glow-spread) * 3)
+      rgb(var(--glow-color) / calc(var(--glow-halo-alpha) * 0.42));
+}
+
+/* ---------------------------------------------------------------------------
+   6. SURFACE MODES
+      On dark backgrounds the halo needs more alpha to register, and the white
+      inner edge must cool down or it reads as a cheap plastic bevel.
+   ------------------------------------------------------------------------ */
+
+.glow--on-dark {
+  --glow-edge: 214 231 255;
+  --glow-edge-alpha: 0.34;
+  --glow-rim-alpha: 0.46;
+  --glow-halo-alpha: 0.34;
+}
+
+/* Opt-in automatic adaptation. */
+@media (prefers-color-scheme: dark) {
+  .glow--auto-surface {
+    --glow-edge: 214 231 255;
+    --glow-edge-alpha: 0.34;
+    --glow-rim-alpha: 0.46;
+    --glow-halo-alpha: 0.34;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   7. WRAPPER MODE
+      For elements that clip (overflow:hidden images, media cards, canvases)
+      or whose pseudo-elements are already taken. Put .glow on a wrapper and
+      give it the SAME radius as the child via --glow-radius.
+   ------------------------------------------------------------------------ */
+
+.glow--wrap {
+  display: inline-flex;
+  border-radius: var(--glow-radius, inherit);
+}
+.glow--wrap > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------------------------------------------------------------------------
+   8. ACCESSIBILITY & RESILIENCE
+   ------------------------------------------------------------------------ */
+
+@media (prefers-reduced-motion: reduce) {
+  .glow::before,
+  .glow::after {
+    /* fades stay (they are not motion); travel and breathing go */
+    transition:
+      opacity 200ms linear,
+      filter 200ms linear !important;
+    animation: none !important;
+  }
+  .glow:hover::before,
+  .glow:focus-visible::before,
+  .glow:has(:focus-visible)::before,
+  .glow[data-glow-active="true"]::before,
+  .glow:active::before {
+    transform: none;
+  }
+  .glow--sweep {
+    --glow-angle: 292deg; /* frozen at the brightest point of the arc */
+  }
+  .glow--pointer {
+    --glow-pointer-alpha: 0;
+  }
+}
+
+/* Windows High Contrast — glow disappears, focus must not. */
+@media (forced-colors: active) {
+  .glow::before,
+  .glow::after {
+    display: none;
+  }
+  .glow:focus-visible,
+  .glow:has(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+/* Off-screen elements stop animating. Add this attribute from an
+   IntersectionObserver, or via the useGlowVisibility hook. */
+.glow[data-glow-visible="false"]::before,
+.glow[data-glow-visible="false"]::after {
+  animation-play-state: paused;
+}
+
+/* Print — no light. */
+@media print {
+  .glow::before,
+  .glow::after {
+    display: none;
+  }
+}
